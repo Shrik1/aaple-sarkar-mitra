@@ -268,8 +268,16 @@ async def chat(request: ChatMessage):
             reply_text = None
             interaction_id = None
 
-            # Strategy A: standard client.models.generate_content
-            for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+            # Strategy A: standard client.models.generate_content with modern Gemini 3 models
+            ACTIVE_MODELS = [
+                "gemini-3-flash-preview",
+                "gemini-3.1-flash-lite",
+                "gemini-3.5-flash-lite",
+                "gemini-flash-lite-latest",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash"
+            ]
+            for model_name in ACTIVE_MODELS:
                 try:
                     resp = client.models.generate_content(
                         model=model_name,
@@ -277,25 +285,28 @@ async def chat(request: ChatMessage):
                     )
                     if resp and resp.text:
                         reply_text = resp.text
+                        logger.info(f"Generated response using model: {model_name}")
                         break
                 except Exception as m_err:
                     logger.warning(f"models.generate_content with {model_name} failed: {m_err}")
 
             # Strategy B: fallback to client.interactions.create
             if not reply_text:
-                try:
-                    call_params = {
-                        "model": "gemini-flash-latest",
-                        "input": prompt
-                    }
-                    if request.previous_interaction_id:
-                        call_params["previous_interaction_id"] = request.previous_interaction_id
-                    interaction = client.interactions.create(**call_params)
-                    if interaction and interaction.output_text:
-                        reply_text = interaction.output_text
-                        interaction_id = interaction.id
-                except Exception as i_err:
-                    logger.warning(f"interactions.create failed: {i_err}")
+                for model_name in ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-flash-latest"]:
+                    try:
+                        call_params = {
+                            "model": model_name,
+                            "input": prompt
+                        }
+                        if request.previous_interaction_id:
+                            call_params["previous_interaction_id"] = request.previous_interaction_id
+                        interaction = client.interactions.create(**call_params)
+                        if interaction and interaction.output_text:
+                            reply_text = interaction.output_text
+                            interaction_id = interaction.id
+                            break
+                    except Exception as i_err:
+                        logger.warning(f"interactions.create with {model_name} failed: {i_err}")
 
             if reply_text:
                 return ChatResponse(
